@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>霓虹掘金者 · NEON MINER</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div id="stage" data-screen="title">
+  <canvas id="game" width="1920" height="1080"></canvas>
+
+  <!-- 扫描线 / 暗角 -->
+  <div id="scanlines" aria-hidden="true"></div>
+  <div id="vignette" aria-hidden="true"></div>
+
+  <!-- 抬头显示 -->
+  <div id="hud" class="hidden">
+    <div class="hud-group hud-left">
+      <div class="hud-chip level">
+        <span id="hud-level-no" class="lv-no">LV 01</span>
+        <span id="hud-level-name" class="lv-name">垃圾带 · 入口</span>
+      </div>
+      <div class="hud-chip bar" id="hud-quota-wrap">
+        <span class="bar-label">配额</span>
+        <span id="hud-quota-text" class="bar-value">₵0 / ₵0</span>
+        <div class="bar-track"><div id="hud-quota-fill" class="bar-fill"></div></div>
+      </div>
+    </div>
+    <div class="hud-group hud-right">
+      <div class="hud-chip timer" id="hud-time-wrap">
+        <span class="k">TIME</span>
+        <span id="hud-time-text" class="v">60.0s</span>
+      </div>
+      <div class="hud-chip wallet">
+        <span class="k">钱包</span>
+        <span id="hud-wallet-text" class="v">₵0</span>
+      </div>
+      <div class="hud-chip emp">
+        <span class="k">EMP</span>
+        <span id="hud-emp-text" class="v">×0</span>
+      </div>
+    </div>
+    <div id="hud-hint" class="hidden">目标达成 · 按 ENTER 收工</div>
+  </div>
+
+  <!-- 标题 -->
+  <div id="panel-title" class="panel overlay-title">
+    <div class="title-inner">
+      <div class="logo-sub">2088 · 轨道都市底层 · 数据坟场</div>
+      <h1 class="logo-cn">霓虹掘金者</h1>
+      <div class="logo-en">NEON&nbsp;&nbsp;MINER</div>
+      <p class="tagline">磁力钩爪已上线。把坟场里的晶体与数据核心拖回地表赚取 ₵，<br>别让病毒炸弹在回收口爆炸，也别把机柜当宝贝。</p>
+      <div class="title-actions">
+        <button id="btn-start" class="btn primary">开始回收</button>
+        <button id="btn-mute-title" class="btn ghost">音效：开</button>
+      </div>
+      <ul class="keys">
+        <li><kbd>空格</kbd><kbd>↓</kbd><kbd>左键</kbd><i>发射钩爪</i></li>
+        <li><kbd>E</kbd><kbd>右键</kbd><i>回拉途中引爆 EMP</i></li>
+        <li><kbd>Esc</kbd><kbd>P</kbd><i>暂停</i><kbd>M</kbd><i>静音</i><kbd>Enter</kbd><i>收工 / 继续</i></li>
+      </ul>
+      <div id="title-best" class="best-line">尚无纪录 · 第一批回收员数据待上传</div>
+    </div>
+  </div>
+
+  <!-- 关卡结算 -->
+  <div id="panel-clear" class="panel hidden">
+    <div class="panel-kicker">LEVEL CLEAR · 数据已上传</div>
+    <h2 id="clear-title">回收完成</h2>
+    <div class="rank-wrap">
+      <div id="clear-rank" class="rank" data-rank="A">A</div>
+      <div class="rank-legend"><span>S ≥ 1.50×</span><span>A ≥ 1.20×</span><span>B 达标</span></div>
+    </div>
+    <div class="stat-grid">
+      <div class="stat"><span>本关收入</span><b id="clear-earn">₵0</b></div>
+      <div class="stat"><span>本关配额</span><b id="clear-quota">₵0</b></div>
+      <div class="stat"><span>达成倍率</span><b id="clear-ratio">1.00×</b></div>
+      <div class="stat"><span>剩余时间</span><b id="clear-time">0.0s</b></div>
+      <div class="stat"><span>钱包余额</span><b id="clear-wallet">₵0</b></div>
+    </div>
+    <button id="btn-clear-next" class="btn primary">前往补给站 →</button>
+  </div>
+
+  <!-- 商店 -->
+  <div id="panel-shop" class="panel wide hidden">
+    <div class="panel-kicker">BLACK MARKET · 黑市补给站</div>
+    <h2>升级你的回收装备</h2>
+    <div class="shop-top">
+      <div id="shop-level" class="shop-level">LV 01 完成 → 下一站 LV 02</div>
+      <div class="wallet-line">钱包余额 <b id="shop-wallet">₵0</b></div>
+    </div>
+    <div id="shop-grid" class="shop-grid"></div>
+    <div class="shop-foot">
+      <div class="shop-note">配额判定只看本关收入；购物消耗的是钱包余额，升级立即生效。</div>
+      <button id="btn-shop-next" class="btn primary">进入下一关 →</button>
+    </div>
+  </div>
+
+  <!-- 暂停 -->
+  <div id="panel-pause" class="panel hidden">
+    <div class="panel-kicker">SYSTEM PAUSED</div>
+    <h2>钩爪已冻结</h2>
+    <div class="pause-actions">
+      <button id="btn-pause-resume" class="btn primary">继续回收</button>
+      <button id="btn-mute-pause" class="btn ghost">音效：开</button>
+      <button id="btn-pause-restart" class="btn ghost">重新开始</button>
+    </div>
+    <p class="pause-hint">按 <kbd>Esc</kbd> 或 <kbd>P</kbd> 继续</p>
+  </div>
+
+  <!-- 失败 -->
+  <div id="panel-gameover" class="panel hidden danger">
+    <div class="panel-kicker">SIGNAL LOST · 配额未达</div>
+    <h2>回收失败</h2>
+    <p class="fail-line">时间耗尽，本关配额没有达标 —— 磁力钩爪被强制下线。</p>
+    <div class="stat-grid">
+      <div class="stat"><span>关卡</span><b id="go-level">LV 01</b></div>
+      <div class="stat"><span>本关收入</span><b id="go-earn">₵0</b></div>
+      <div class="stat"><span>本关配额</span><b id="go-quota">₵0</b></div>
+      <div class="stat"><span>本次累计</span><b id="go-total">₵0</b></div>
+    </div>
+    <button id="btn-go-restart" class="btn danger-btn">重新下井</button>
+  </div>
+
+  <!-- 通关 -->
+  <div id="panel-victory" class="panel hidden victory">
+    <div class="panel-kicker">ALL 12 SECTORS CLEARED</div>
+    <h2>坟场清空</h2>
+    <p class="vic-line">十二个扇区的数据核心全部回收完毕。<br>轨道都市的霓虹，今晚为你多亮一层。</p>
+    <div class="stat-grid">
+      <div class="stat"><span>本次总收入</span><b id="vic-total">₵0</b></div>
+      <div class="stat"><span>历史最佳</span><b id="vic-best">₵0</b></div>
+    </div>
+    <button id="btn-vic-restart" class="btn primary">再下一趟井</button>
+  </div>
+</div>
+
+<script src="js/config.js"></script>
+<script src="js/audio.js"></script>
+<script src="js/levels.js"></script>
+<script src="js/entities.js"></script>
+<script src="js/game.js"></script>
+</body>
+</html>
