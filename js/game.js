@@ -38,6 +38,9 @@ const Game = (() => {
     maxLevel: 1,
     muted: false,
     best: null,
+    runSeed: 0,
+    shopSeedOverride: null,
+    shop: { seed: 0, offers: [] },
   };
 
   const ui = {};
@@ -140,6 +143,8 @@ const Game = (() => {
     state.upgrades = { winch: 0, stabilizer: 0, capacitor: 0, lucky: 0 };
     state.levelIndex = 0;
     state.maxLevel = 1;
+    state.runSeed = (Math.random() * 0x100000000) >>> 0;
+    state.shop = { seed: 0, offers: [] };
   }
 
   function startRun() {
@@ -347,11 +352,12 @@ const Game = (() => {
   }
 
   function openShop() {
+    rollShop();
     renderShop();
     showScreen('shop');
   }
 
-  /* ---------------- 商店 ---------------- */
+  /* ---------------- 商店（每站随机到货 + 浮动价格） ---------------- */
   function shopDef(id) { return SHOP.find(s => s.id === id); }
 
   function upgradeLevel(id) {
@@ -362,38 +368,55 @@ const Game = (() => {
     const s = shopDef(id);
     return s.unit ? s.max : s.prices.length;
   }
+  function offerOf(id) {
+    return state.shop.offers.find(o => o.id === id) || null;
+  }
+  /* 当前可买价：不在本次到货里、或已售出 → null */
   function upgradeCost(id) {
-    const s = shopDef(id);
-    if (s.unit) return state.emp >= s.max ? null : s.price;
-    const lv = state.upgrades[id] || 0;
-    return lv >= s.prices.length ? null : s.prices[lv];
+    const o = offerOf(id);
+    return !o || o.sold ? null : o.price;
+  }
+
+  /* 抽本店到货：种子 = runSeed + 关卡号（?shopseed= / ?screen=shop 可指定固定种子） */
+  function rollShop() {
+    const seed = state.shopSeedOverride != null
+      ? (state.shopSeedOverride >>> 0)
+      : ((state.runSeed + Math.imul(0x9e3779b9, state.levelIndex + 1)) >>> 0);
+    const levels = { emp: state.emp, winch: state.upgrades.winch, stabilizer: state.upgrades.stabilizer, capacitor: state.upgrades.capacitor, lucky: state.upgrades.lucky };
+    state.shop = { seed, offers: rollShopOffers(Levels.mulberry32(seed), { levels, wallet: state.wallet }) };
   }
 
   function renderShop() {
     $('shop-wallet').textContent = fmt(state.wallet);
     const grid = $('shop-grid');
-    grid.innerHTML = SHOP.map(s => {
-      const lv = upgradeLevel(s.id);
-      const max = upgradeMax(s.id);
-      const cost = upgradeCost(s.id);
-      const maxed = cost == null;
-      const afford = !maxed && state.wallet >= cost;
-      return '<button class="shop-card' + (maxed ? ' maxed' : afford ? ' afford' : '') + '" data-buy="' + s.id + '"' + (maxed ? ' disabled' : '') + '>' +
+    grid.innerHTML = state.shop.offers.map(o => {
+      const s = shopDef(o.id);
+      const lv = upgradeLevel(o.id);
+      const max = upgradeMax(o.id);
+      const sold = o.sold;
+      const afford = !sold && state.wallet >= o.price;
+      const cls = 'shop-card' + (sold ? ' sold' : afford ? ' afford' : '') + (o.hot ? ' surge' : '') + (!sold && o.mult < 1 ? ' deal' : '');
+      const tag = o.tag ? '<span class="card-tag ' + (o.hot ? 'tag-hot' : 'tag-cold') + '">' + o.tag + ' ' + o.label + '</span>' : '';
+      const was = o.mult !== 1 ? '<s class="card-was">' + fmt(o.base) + '</s>' : '';
+      return '<button class="' + cls + '" data-buy="' + o.id + '"' + (sold ? ' disabled' : '') + '>' +
         '<div class="card-top"><span class="card-icon">' + s.icon + '</span>' +
         '<span class="card-name">' + s.name + '</span>' +
         '<span class="card-lv">Lv ' + lv + '/' + max + '</span></div>' +
         '<p class="card-desc">' + s.desc + '</p>' +
-        '<div class="card-price">' + (maxed ? '已满级' : fmt(cost)) + '</div>' +
+        '<div class="card-price-row">' + tag +
+        '<span class="card-nums">' + was +
+        '<span class="card-price">' + (sold ? '已售出' : fmt(o.price)) + '</span></span></div>' +
         '</button>';
-    }).join('');
+    }).join('') || '<div class="shop-empty">本次到货已被扫空 · 下一站再见</div>';
     $('shop-level').textContent = 'LV ' + String(state.levelIndex + 1).padStart(2, '0') + ' 完成 → 下一站 LV ' + String(Math.min(LEVELS.length, state.levelIndex + 2)).padStart(2, '0');
   }
 
   function buyUpgrade(id) {
-    const cost = upgradeCost(id);
-    if (cost == null) { GameAudio.play('deny'); return false; }
-    if (state.wallet < cost) { GameAudio.play('deny'); return false; }
-    state.wallet -= cost;
+    const o = offerOf(id);
+    if (!o || o.sold) { GameAudio.play('deny'); return false; }
+    if (state.wallet < o.price) { GameAudio.play('deny'); return false; }
+    state.wallet -= o.price;
+    o.sold = true;
     if (id === 'emp') state.emp++;
     else state.upgrades[id] = (state.upgrades[id] || 0) + 1;
     GameAudio.play('buy');
@@ -485,9 +508,9 @@ const Game = (() => {
   }
 
   function autoTryBuy() {
-    for (const s of SHOP) {
-      const cost = upgradeCost(s.id);
-      if (cost != null && state.wallet >= cost) return buyUpgrade(s.id);
+    for (const o of state.shop.offers) {
+      if (o.sold) continue;
+      if (state.wallet >= o.price) return buyUpgrade(o.id);
     }
     return false;
   }
@@ -651,6 +674,8 @@ const Game = (() => {
   function applyParams() {
     const params = new URLSearchParams(location.search);
     state.auto = params.get('auto') === '1';
+    const ss = params.get('shopseed');
+    if (ss != null && ss !== '' && isFinite(+ss)) state.shopSeedOverride = (+ss) >>> 0;
     const want = params.get('screen');
     if (!want || want === 'title') return;
 
@@ -676,6 +701,7 @@ const Game = (() => {
     }
     if (want === 'shop') {
       resetRun();
+      if (state.shopSeedOverride == null) state.shopSeedOverride = 20261224;
       state.wallet = 1640; state.runTotal = 1640; state.levelIndex = 2;
       state.upgrades.winch = 1; state.emp = 2;
       state.quota = 750; state.earnings = 750;
@@ -756,7 +782,7 @@ const Game = (() => {
   else init();
 
   /* 调试用：暴露内部状态 */
-  window.NeonMiner = { state, startRun, startLevel, shoot, tryEmp, finishLevel, afterClearNext, afterShopNext, buyUpgrade, togglePause };
+  window.NeonMiner = { state, startRun, startLevel, shoot, tryEmp, finishLevel, afterClearNext, afterShopNext, buyUpgrade, openShop, upgradeCost, togglePause };
 
   return { state };
 })();

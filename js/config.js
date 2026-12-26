@@ -85,6 +85,112 @@ const SHOP = [
     desc: '加密数据包的解密价值大幅提升（100→200 起步，最高 1000）' },
 ];
 
+/* 商店随机到货：每次进店抽 3~4 件 + 价格浮动 */
+const SHOP_ROLL = {
+  baseCount: 3,             // 至少上 3 张
+  extraChance: 0.45,        // 45% 概率多上 1 张（共 4 张）
+  weights: { emp: 1.5 },    // 抽签权重，未列出的默认 1
+  minPrice: 50,
+  roundTo: 5,
+  maxSurge: 1,              // 每次最多 1 张加价卡
+  guaranteeDiscount: 0.75,  // 一张折扣都没有时，把随机一张改成这个倍率
+  affordableFloor: 100,     // 钱包 >= 100 时保证至少一张买得起
+  multipliers: [
+    { mult: 0.55, weight: 10, tier: 'clearance', tag: '清仓', hot: false },
+    { mult: 0.75, weight: 20, tier: 'deal',      tag: '特价', hot: false },
+    { mult: 1.00, weight: 34, tier: 'normal',    tag: '',     hot: false },
+    { mult: 1.30, weight: 24, tier: 'surge',     tag: '涨价', hot: true },
+    { mult: 1.75, weight: 12, tier: 'black',     tag: '黑市', hot: true },
+  ],
+};
+
+function shopMaxOf(s) { return s.unit ? s.max : s.prices.length; }
+function shopBasePrice(s, lv) { return s.unit ? s.price : s.prices[Math.min(lv, s.prices.length - 1)]; }
+function shopRoundPrice(v) { return Math.max(SHOP_ROLL.minPrice, Math.round(v / SHOP_ROLL.roundTo) * SHOP_ROLL.roundTo); }
+function shopPctLabel(mult) {
+  if (mult === 1) return '';
+  return (mult < 1 ? '−' : '+') + Math.round(Math.abs(mult - 1) * 100) + '%';
+}
+
+/* 抽一次「到货 + 价格」。rng: 返回 [0,1)；ctx: { levels: {id: 等级}, wallet } */
+function rollShopOffers(rng, ctx) {
+  const levels = (ctx && ctx.levels) || {};
+  const wallet = ctx && typeof ctx.wallet === 'number' ? ctx.wallet : 0;
+  const avail = SHOP.filter(s => (levels[s.id] || 0) < shopMaxOf(s));
+  if (!avail.length) return [];
+
+  // 1) 张数：3 或 4
+  const want = Math.min(avail.length, SHOP_ROLL.baseCount + (rng() < SHOP_ROLL.extraChance ? 1 : 0));
+
+  // 2) 加权不重复抽签
+  const pool = avail.slice();
+  const picked = [];
+  while (picked.length < want && pool.length) {
+    let total = 0;
+    for (const s of pool) total += SHOP_ROLL.weights[s.id] || 1;
+    let r = rng() * total;
+    let idx = pool.length - 1;
+    for (let i = 0; i < pool.length; i++) {
+      r -= SHOP_ROLL.weights[pool[i].id] || 1;
+      if (r <= 0) { idx = i; break; }
+    }
+    picked.push(pool.splice(idx, 1)[0]);
+  }
+
+  // 3) 每张卡独立抽倍率
+  const totalW = SHOP_ROLL.multipliers.reduce((a, m) => a + m.weight, 0);
+  const rollTier = () => {
+    let r = rng() * totalW;
+    let acc = 0;
+    for (const m of SHOP_ROLL.multipliers) { acc += m.weight; if (r <= acc) return m; }
+    return SHOP_ROLL.multipliers[SHOP_ROLL.multipliers.length - 1];
+  };
+  const offers = picked.map(s => {
+    const lv = levels[s.id] || 0;
+    const base = shopBasePrice(s, lv);
+    const t = rollTier();
+    return { id: s.id, lv, base, mult: t.mult, price: shopRoundPrice(base * t.mult), tier: t.tier, tag: t.tag, label: shopPctLabel(t.mult), hot: t.hot, sold: false };
+  });
+
+  // 4) 保底：至多 maxSurge 张加价（多余的改回原价）
+  const surges = offers.filter(o => o.hot);
+  while (surges.length > SHOP_ROLL.maxSurge) {
+    const o = surges.pop();
+    o.mult = 1; o.price = o.base; o.tier = 'normal'; o.tag = ''; o.label = ''; o.hot = false;
+  }
+
+  // 5) 保底：至少一张折扣卡
+  if (SHOP_ROLL.guaranteeDiscount && !offers.some(o => o.mult < 1)) {
+    const o = offers[Math.floor(rng() * offers.length) % offers.length];
+    const t = SHOP_ROLL.multipliers.find(m => m.mult === SHOP_ROLL.guaranteeDiscount);
+    o.mult = t.mult; o.price = shopRoundPrice(o.base * t.mult);
+    o.tier = t.tier; o.tag = t.tag; o.label = shopPctLabel(t.mult); o.hot = t.hot;
+  }
+
+  // 6) 保底：钱包够厚时至少一张买得起
+  if (wallet >= SHOP_ROLL.affordableFloor) {
+    let cheap = offers[0];
+    for (const o of offers) if (o.price < cheap.price) cheap = o;
+    if (cheap.price > wallet) {
+      cheap.forced = true;
+      cheap.hot = false;
+      if (wallet >= cheap.base) {
+        // 原价就买得起：直接拉回原价
+        cheap.price = cheap.base; cheap.mult = 1;
+        cheap.tier = 'normal'; cheap.tag = ''; cheap.label = '';
+      } else {
+        const target = Math.max(SHOP_ROLL.minPrice, Math.floor(wallet / SHOP_ROLL.roundTo) * SHOP_ROLL.roundTo);
+        cheap.price = target;
+        cheap.mult = +(target / cheap.base).toFixed(3);
+        cheap.tier = 'clearance'; cheap.tag = '清仓';
+        cheap.label = shopPctLabel(cheap.mult);
+      }
+    }
+  }
+
+  return offers;
+}
+
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { CFG, ITEMS, DATAPACK_VALUES, LEVELS, SHOP };
+  module.exports = { CFG, ITEMS, DATAPACK_VALUES, LEVELS, SHOP, SHOP_ROLL, shopMaxOf, shopBasePrice, shopRoundPrice, shopPctLabel, rollShopOffers };
 }

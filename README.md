@@ -43,9 +43,25 @@
 | 病毒炸弹 virus | 0 | 24 | 0.85 | 拉回出口后在锚点引爆，半径 250 内物品全毁；拖回途中锚点会画红色虚线圈警告 |
 | 加密数据包 datapack | 100–600 | 22 | 0.92 | 回收时随机解密：100/150/250/400/600（权重 30/30/20/14/6） |
 
-### 商店（黑市补给站）
+### 商店（黑市补给站 · 每站随机到货）
 
-| 项目 | 价格 | 上限 | 效果 |
+每过一关进一次黑市。**每次进站现抽 3~4 件货**（已满级的项目不会再上架；EMP 抽签权重 1.5，更容易出现），
+每件货各自掷一个价格档位，**价格在「下一级原价」上下浮动**：
+
+| 档位 | 倍率 | 概率 | 卡片标签 |
+| --- | --- | ---: | --- |
+| 清仓 | ×0.55 | 10% | `清仓 −45%` |
+| 特价 | ×0.75 | 20% | `特价 −25%` |
+| 原价 | ×1.00 | 34% | （无标签） |
+| 涨价 | ×1.30 | 24% | `涨价 +30%` |
+| 黑市 | ×1.75 | 12% | `黑市 +75%` |
+
+最终价 = max(₵50, round(原价 × 倍率 / 5) × 5)；折扣/加价卡会同时显示**划线原价**与标签，买不起的红字、买得起的黄字。
+
+保底规则：每次到货**至少 1 张折扣卡**、**至多 1 张加价卡**；钱包 ≥ ₵100 时还会保证**至少 1 张买得起**（把最便宜那张压到 ≤ 钱包）。
+每张卡**限购 1 次**，买完变灰显示「已售出」；下一站会重新抽一批。
+
+| 项目 | 原价（下一级） | 上限 | 效果 |
 | --- | --- | --- | --- |
 | EMP 脉冲弹 | 180 / 枚 | 3 枚 | 回拉途中 `E`/右键引爆所抓目标，并清除半径 160 内物品 |
 | 绞盘超频 | 320 / 640 | 2 级 | 回拉速度 +15% / 级 |
@@ -53,6 +69,7 @@
 | 延时电容 | 380 / 700 | 2 级 | 每关倒计时 +5 秒 / 级 |
 | 幸运芯片 | 300 | 1 级 | 加密数据包解密价值提升：200/300/500/800/1000 |
 
+> 到货是**确定性随机**：种子 = `runSeed + 0x9E3779B9 × (关卡号 + 1)`，存在 `state.shop.seed`；`?shopseed=123` 可以钉住种子复现同一批货。
 > 配额判定只看**本关收入**（`levelEarnings`）；购物扣的是**钱包余额**，所以买装备不会让你当关失效。
 
 ### 12 个扇区
@@ -78,15 +95,16 @@
 | --- | --- |
 | `?screen=title` / `play` / `shop` / `result` / `gameover` / `victory` | 直接跳到对应画面（HUD / 面板文本会被真实填好） |
 | `?auto=1` | 自动演示 AI：自动瞄准射击、自动结算、自动逛商店，可一路打到通关 |
+| `?shopseed=123` | 钉住商店到货的随机种子（`?screen=shop` 未指定时默认 20261224） |
 
-组合使用，例如 `index.html?screen=play`。窗口里还有 `window.NeonMiner`（含 `state` 与 `startRun / startLevel / shoot / tryEmp / finishLevel / buyUpgrade` 等）方便在控制台里调参。
+组合使用，例如 `index.html?screen=play`、`index.html?screen=shop&shopseed=777`。窗口里还有 `window.NeonMiner`（含 `state` 与 `startRun / startLevel / shoot / tryEmp / finishLevel / buyUpgrade / openShop / upgradeCost` 等）方便在控制台里调参；当前到货在 `state.shop.offers`，种子在 `state.shop.seed`。
 
 ## 文件结构
 
 ```text
 index.html          舞台 + HUD + 标题/结算/商店/暂停/失败/通关面板（全部是 DOM）
 css/style.css       霓虹视觉：扫描线、暗角、HUD、卡片面板、动画
-js/config.js        CFG（物理与配色常量）/ ITEMS / DATAPACK_VALUES / LEVELS / SHOP
+js/config.js        CFG（物理与配色常量）/ ITEMS / DATAPACK_VALUES / LEVELS / SHOP / SHOP_ROLL + rollShopOffers()
 js/audio.js         WebAudio 合成音效 + 程序化 BGM（无音频文件）
 js/levels.js        12 关确定性布局生成（mulberry32 种子随机 + 约束求解）
 js/entities.js      Canvas 2D 程序化绘制：天际线、地下岩层、物品、钩爪、粒子、飘字
@@ -109,18 +127,19 @@ tests/smoke.mjs     极简 DOM 垫片里跑真实 game.js 的冒烟测试（零�
 
 ```bash
 node --check js/config.js js/audio.js js/levels.js js/entities.js js/game.js   # 逐个文件，Node 一次只收一个参数
-node tests/check.mjs     # 关卡/配置自检：约 3700 项断言
-node tests/smoke.mjs     # 状态机 / 输入 / 商店 / 自动演示 AI 冒烟测试
+node tests/check.mjs     # 关卡/配置/商店到货自检：约 1.9 万项断言
+node tests/smoke.mjs     # 状态机 / 输入 / 商店 / 自动演示 AI 冒烟测试（SOAK=1 时再跑一遍 12 关自动通关长跑）
 ```
 
 `tests/smoke.mjs` 用几十行垫片模拟 `document` / `window` / `requestAnimationFrame` / `localStorage` 与一个只会记账的 Canvas 2D 上下文，因此不需要浏览器、不需要 npm 安装，就能跑真实的 `js/game.js`：
 
 - 标题 → 开始 → 发射 → 暂停 → 静音 → 右键/E 的输入路径；
 - `?screen=` 各调试画面；
-- 商店购买、扣款、满级与余额不足；
+- 商店随机到货：卡片数 = 到货数、折扣卡/划线原价/标签的渲染、按到货价扣款、限购后显示已售出、满级剔除、种子公式与 `?shopseed`、余额不足；
 - `?auto=1` 自动演示 AI 连过多关、写最佳纪录；
-- 第 12 关达标 → victory。
+- 第 12 关达标 → victory；
+- `SOAK=1 node tests/smoke.mjs`：自动演示完整打通 12 关（约 60000 帧）并检查最佳纪录。
 
 ### 关于画面走查
 
-本仓库的开发环境里无头 Chrome / Edge 都被宿主机沙箱拦住（`mojo platform_channel: 拒绝访问 (0x5)`），无法截图。因此画面走查改用 `@napi-rs/canvas`（Skia，Node 原生画布）直接执行 `js/entities.js` + `js/game.js` 的真实绘制代码导出 PNG，逐个检查了标题 / 游戏 / 结算 / 商店 / 失败 / 通关六个画面与第 1、12 关的场景（该工具依赖第三方包，不属于交付物，已从仓库移除）。在有浏览器的机器上直接打开 `index.html` 即可看到完整效果。
+本仓库的开发环境里无头 Chrome / Edge 都被宿主机沙箱拦住（`mojo platform_channel: 拒绝访问 (0x5)`），无法截图。因此画面走查改用 `@napi-rs/canvas`（Skia，Node 原生画布）直接执行 `js/entities.js` + `js/game.js` 的真实绘制代码导出 PNG，逐个检查了标题 / 游戏 / 结算 / 商店 / 失败 / 通关六个画面与第 1、12 关的场景（该工具依赖第三方包，不属于交付物，已从仓库移除）。在有浏览器的机器上直接打开 `index.html` 即可看到完整效果。商店改为随机到货后的卡片样式（3~4 张居中、标签/划线原价/已售出）只做了 DOM 结构与逻辑冒烟，没有做像素级走查，请在浏览器里点开 `index.html?screen=shop` 确认观感。

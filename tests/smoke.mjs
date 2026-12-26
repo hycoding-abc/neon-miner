@@ -175,21 +175,60 @@ function boot(query = '') {
 
   const shop = boot('?screen=shop');
   ok(shop.state.screen === 'shop' && shop.visible('panel-shop'), '?screen=shop 应显示商店');
-  ok(shop.els.get('shop-grid').innerHTML.split('data-buy').length - 1 === 5, '商店应渲染 5 张卡片');
-  ok(shop.els.get('shop-grid').innerHTML.includes('绞盘超频'), '商店卡片应包含升级项名称');
+  const offers = shop.state.shop.offers;
+  const shopHtml = shop.els.get('shop-grid').innerHTML;
+  ok(shopHtml.split('data-buy').length - 1 === offers.length, '商店渲染的卡片数应等于本次到货数（' + offers.length + '）');
+  ok(offers.length >= 1 && offers.length <= 4, '到货应为 1~4 件，实际 ' + offers.length);
+  ok(offers.every(o => o.sold === false), '新到货应全部未售出');
+  ok(offers.some(o => o.mult < 1), '?screen=shop 固定种子的到货应至少有一张折扣卡');
+  ok(shop.state.shop.seed === 20261224, '?screen=shop 默认固定种子应为 20261224，实际 ' + shop.state.shop.seed);
+  ok(shopHtml.includes('绞盘超频'), '商店卡片应包含升级项名称');
+  ok(offers.every(o => shopHtml.includes('₵' + o.price)), '每张卡都应显示本次到货价');
+  const disc = offers.find(o => o.mult < 1);
+  ok(shopHtml.includes('card-was') && shopHtml.includes('₵' + disc.base), '折扣卡应显示划线原价');
+  ok(shopHtml.includes('card-tag') && shopHtml.includes(disc.tag), '折扣卡应显示价格标签');
+  ok(offers.some(o => o.id === 'winch' && o.price < 640), '固定种子下绞盘特价应低于原价 640');
   ok(shop.state.upgrades.winch === 1, '?screen=shop 预置绞盘超频 Lv1');
+
+  // 每张卡每次到货限购 1 次，扣本次到货价
   const wallet0 = shop.state.wallet;
+  const winOffer = offers.find(o => o.id === 'winch');
+  ok(shop.G.upgradeCost('winch') === winOffer.price, 'upgradeCost 应返回本次到货价');
   ok(shop.G.buyUpgrade('winch') === true, '钱包充足时应能购买绞盘超频');
-  ok(shop.state.wallet === wallet0 - 640, 'Lv1→Lv2 应扣除 640，实际 ' + shop.state.wallet);
+  ok(shop.state.wallet === wallet0 - winOffer.price, '购买应扣除到货价 ' + winOffer.price + '，实际扣了 ' + (wallet0 - shop.state.wallet));
   ok(shop.state.upgrades.winch === 2, '绞盘超频应升到 Lv2');
-  ok(shop.G.buyUpgrade('winch') === false, '满级后不可再买');
-  ok(shop.state.upgrades.winch === 2, '满级购买失败不应改变等级');
-  shop.state.upgrades.winch = 0; shop.state.wallet = 100;
-  ok(shop.G.buyUpgrade('winch') === false, '余额不足时购买应失败');
-  ok(shop.state.upgrades.winch === 0 && shop.state.wallet === 100, '购买失败不应扣款或升级');
+  ok(winOffer.sold === true && shop.G.upgradeCost('winch') === null, '买过的卡片应变为已售出且不可再买');
+  ok(shop.els.get('shop-grid').innerHTML.includes('已售出'), '已售出卡片应显示“已售出”');
+  ok(shop.G.buyUpgrade('winch') === false && shop.state.wallet === wallet0 - winOffer.price, '同一张卡不能买第二次，也不应再扣款');
+  ok(shop.state.upgrades.winch === 2, '重复购买失败不应改变等级');
+
+  // 余额不足
+  shop.state.wallet = 100;
+  const capOffer = offers.find(o => o.id === 'capacitor');
+  const snap = JSON.stringify(shop.state.upgrades) + '|' + shop.state.emp;
+  ok(shop.G.buyUpgrade('capacitor') === false, '余额不足时购买应失败');
+  ok(shop.state.wallet === 100 && (JSON.stringify(shop.state.upgrades) + '|' + shop.state.emp) === snap, '购买失败不应扣款或升级');
+  ok(capOffer.sold === false, '购买失败不应把卡片标成已售出');
+
+  // EMP：到货价购买 + 上限 3
   shop.state.wallet = 1000; shop.state.emp = 2;
-  ok(shop.G.buyUpgrade('emp') === true && shop.state.emp === 3, 'EMP 应可买到 3 枚');
-  ok(shop.G.buyUpgrade('emp') === false && shop.state.emp === 3, 'EMP 上限应为 3 枚');
+  const empOffer = offers.find(o => o.id === 'emp');
+  ok(!!empOffer && shop.G.buyUpgrade('emp') === true && shop.state.emp === 3, 'EMP 应可买到 3 枚');
+  ok(shop.state.wallet === 1000 - empOffer.price, 'EMP 应扣除到货价 ' + empOffer.price);
+  ok(shop.G.buyUpgrade('emp') === false && shop.state.emp === 3, '同一张 EMP 到货不能买第二次');
+
+  // 满级剔除：EMP 已满 3、绞盘已满 2，再开一次店不应再出现它们
+  shop.G.openShop();
+  const offers2 = shop.state.shop.offers;
+  ok(offers2.length >= 1 && offers2.every(o => o.id !== 'emp' && o.id !== 'winch'), '满级项目应被剔除，不再出现在到货里：' + offers2.map(o => o.id).join(','));
+  ok(offers2.every(o => !o.sold), '重新到货应刷新为未售出');
+  ok(offers2.every(o => o.lv === (o.id === 'emp' ? shop.state.emp : shop.state.upgrades[o.id])), '到货等级应取当前等级');
+
+  // 种子：runSeed + 关卡号，下一站重抽
+  shop.state.shopSeedOverride = null; shop.state.runSeed = 12345;
+  shop.G.openShop();
+  ok(shop.state.shop.seed === ((12345 + Math.imul(0x9e3779b9, shop.state.levelIndex + 1)) >>> 0), '种子应为 (runSeed + 0x9E3779B9×(关卡+1)) 取 32 位，实际 ' + shop.state.shop.seed);
+
   shop.G.afterShopNext();
   ok(shop.state.screen === 'playing', '商店“下一关”应进入 playing');
   ok(shop.state.levelIndex === 3, '?screen=shop 预置 lv3 → 下一关应到 lv4，实际 ' + (shop.state.levelIndex + 1));
@@ -215,6 +254,20 @@ function boot(query = '') {
   const vic = boot('?screen=victory');
   ok(vic.state.screen === 'victory' && vic.visible('panel-victory'), '?screen=victory 应显示通关面板');
   ok(vic.text('vic-total') === '₵18460', '通关面板应显示总收入');
+}
+
+/* ================= 场景 2b：?shopseed= 指定到货种子 ================= */
+{
+  const sd = boot('?shopseed=777');
+  ok(sd.state.shopSeedOverride === 777, '?shopseed=777 应写入 state.shopSeedOverride，实际 ' + sd.state.shopSeedOverride);
+  const a = boot('?screen=shop&shopseed=777');
+  ok(a.state.shop.seed === 777, '?screen=shop&shopseed=777 的到货种子应为 777');
+  ok(a.state.shop.offers.length === 3, '?shopseed=777 到货应为 3 件，实际 ' + a.state.shop.offers.length);
+  ok(a.state.shop.offers.some(o => o.id === 'stabilizer' && o.price === 195 && o.tag === '特价'), '?shopseed=777 应给出特价 195 的磁力稳定器');
+  const b = boot('?screen=shop&shopseed=777');
+  ok(JSON.stringify(a.state.shop.offers) === JSON.stringify(b.state.shop.offers), '同一种子两次进店到货完全一致');
+  const c = boot('?screen=shop&shopseed=778');
+  ok(c.state.shop.seed === 778 && JSON.stringify(c.state.shop.offers) !== JSON.stringify(a.state.shop.offers), '换种子应得到不同到货');
 }
 
 /* ================= 场景 3：第 12 关达标 → 通关 ================= */
@@ -244,6 +297,22 @@ function boot(query = '') {
   ok(best && best.level >= 2 && best.total > 0, '应写入最佳纪录到 localStorage');
   ok(g.state.emp <= 3, 'EMP 携带上限应为 3，实际 ' + g.state.emp);
   ok(g.state.quota === g.state.layout.def.quota, '配额应来自关卡定义');
+}
+
+/* ================= 场景 5：SOAK=1 时自动演示打通 12 关 ================= */
+if (process.env.SOAK === '1') {
+  const g = boot('?auto=1');
+  const seen = new Set([g.state.screen]);
+  let t = 0;
+  for (let i = 0; i < 60000; i++) {
+    t += 1000 / 30; g.step(t); seen.add(g.state.screen);
+    if (g.state.screen === 'victory') break;
+  }
+  ok(seen.has('victory'), 'SOAK：自动演示应能打通全部 12 关，停在 ' + g.state.screen + ' LV ' + (g.state.levelIndex + 1));
+  ok(g.state.levelIndex === 11, 'SOAK：应到达第 12 关，实际 LV ' + (g.state.levelIndex + 1));
+  ok(g.state.best && g.state.best.level === 12, 'SOAK：最佳纪录应记为 12 关');
+  ok(g.state.wallet > 0 && g.state.runTotal > 0, 'SOAK：全程应有收入');
+  ok(g.state.emp <= 3, 'SOAK：EMP 不应超过 3 枚，实际 ' + g.state.emp);
 }
 
 /* ================= 汇总 ================= */

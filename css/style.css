@@ -328,7 +328,7 @@ kbd {
 /* ---------- 商店 ---------- */
 .shop-top { display: flex; gap: 26px; align-items: center; font-size: 14px; color: #94b0d8; }
 .wallet-line b { font-family: var(--font-mono); font-size: 19px; color: var(--yellow); }
-.shop-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; width: min(1180px, 100%); margin-top: 4px; }
+.shop-grid { display: flex; flex-wrap: wrap; justify-content: center; align-items: stretch; gap: 12px; width: min(1180px, 100%); margin-top: 4px; }
 .shop-card {
   display: flex;
   flex-direction: column;
@@ -336,6 +336,8 @@ kbd {
   text-align: left;
   padding: 12px 14px;
   min-height: 176px;
+  flex: 0 1 250px;
+  max-width: 282px;
   border-radius: 4px;
   border: 1px solid rgba(0, 240, 255, 0.2);
   background: linear-gradient(180deg, rgba(8, 16, 38, 0.92), rgba(4, 8, 22, 0.92));
@@ -350,15 +352,27 @@ kbd {
   box-shadow: 0 0 22px rgba(0, 240, 255, 0.35);
 }
 .shop-card.afford { border-color: rgba(57, 255, 136, 0.5); }
-.shop-card.maxed { opacity: 0.42; cursor: default; }
+.shop-card.deal { border-color: rgba(0, 240, 255, 0.55); box-shadow: inset 0 0 26px rgba(0, 240, 255, 0.09); }
+.shop-card.surge { border-color: rgba(255, 59, 92, 0.55); box-shadow: inset 0 0 26px rgba(255, 59, 92, 0.12); }
+.shop-card.surge.afford { border-color: rgba(255, 59, 92, 0.75); }
+.shop-card.sold { opacity: 0.4; cursor: default; filter: saturate(0.3); }
 .card-top { display: flex; align-items: center; gap: 8px; }
 .card-icon { font-size: 20px; color: var(--magenta); text-shadow: 0 0 12px rgba(255, 43, 214, 0.6); }
 .card-name { flex: 1; font-size: 16px; font-weight: 700; color: #eaf6ff; }
 .card-lv { font-family: var(--font-mono); font-size: 11px; color: var(--cyan); border: 1px solid rgba(0, 240, 255, 0.3); padding: 1px 5px; border-radius: 2px; }
 .card-desc { margin: 0; flex: 1; font-size: 12.5px; line-height: 1.6; color: #90a8cf; }
+.card-price-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 26px; }
+.card-tag { font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.05em; padding: 2px 6px; border-radius: 2px; border: 1px solid transparent; white-space: nowrap; }
+.tag-cold { color: var(--cyan); border-color: rgba(0, 240, 255, 0.45); background: rgba(0, 240, 255, 0.1); text-shadow: 0 0 10px rgba(0, 240, 255, 0.6); }
+.tag-hot { color: #ff7b90; border-color: rgba(255, 59, 92, 0.5); background: rgba(255, 59, 92, 0.12); text-shadow: 0 0 10px rgba(255, 59, 92, 0.6); }
+.card-nums { display: inline-flex; align-items: baseline; gap: 6px; margin-left: auto; }
+.card-was { font-family: var(--font-mono); font-size: 12px; color: #6b82aa; }
 .card-price { font-family: var(--font-mono); font-size: 18px; text-align: right; color: var(--yellow); }
-.shop-card:not(.afford):not(.maxed) .card-price { color: #ff6b83; }
-.shop-card.maxed .card-price { color: #7c93bb; }
+.shop-card.deal .card-price { color: var(--cyan); }
+.shop-card.surge .card-price { color: #ff8a9c; }
+.shop-card:not(.afford):not(.sold) .card-price { color: #ff6b83; }
+.shop-card.sold .card-price { color: #7c93bb; font-size: 15px; }
+.shop-empty { width: 100%; padding: 34px 0; text-align: center; font-size: 14px; color: #7c93bb; }
 .shop-foot { display: flex; align-items: center; gap: 24px; margin-top: 4px; }
 .shop-note { font-size: 12.5px; color: #7c93bb; }
 
