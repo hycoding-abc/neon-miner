@@ -1,6 +1,7 @@
 node_modules/
 .devtools/
 .certs/
+.dsh/
 *.log
 Thumbs.db
 .DS_Store
